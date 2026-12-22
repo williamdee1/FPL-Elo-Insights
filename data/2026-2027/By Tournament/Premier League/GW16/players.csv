@@ -1187,7 +1187,6 @@ player_code,player_id,first_name,second_name,web_name,team_code,position
 482973,491,Igor Jesus,Maciel da Cruz,Igor Jesus,17,Forward
 465680,493,Arnaud,Kalimuendo,Kalimuendo,17,Forward
 204561,558,Xaver,Schlager,Schlager,17,Midfielder
-200834,533,Nordi,Mukiele,Mukiele,56,Defender
 568420,581,Ousmane,Diomande,Diomande,17,Defender
 428971,590,Steven,Benda,Benda,17,Goalkeeper
 595085,679,Grady,McDonnell,McDonnell,17,Midfielder
@@ -1237,6 +1236,7 @@ player_code,player_id,first_name,second_name,web_name,team_code,position
 232571,530,Anthony,Patterson,Patterson,56,Goalkeeper
 515046,531,Melker,Ellborg,Ellborg,56,Goalkeeper
 223827,532,Daniel,Ballard,Ballard,56,Defender
+200834,533,Nordi,Mukiele,Mukiele,56,Defender
 487676,534,Trai,Hume,Hume,56,Defender
 201895,535,Omar,Alderete,Alderete,56,Defender
 434399,536,Reinildo,Mandava,Reinildo,56,Defender
