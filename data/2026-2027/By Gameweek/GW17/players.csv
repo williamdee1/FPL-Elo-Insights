@@ -692,6 +692,7 @@ player_code,player_id,first_name,second_name,web_name,team_code,position
 636846,662,Mahdi,Nicoll-Jazuli,Nicoll-Jazuli,8,Midfielder
 499857,669,Teddy,Sharman-Lowe,Sharman-Lowe,8,Goalkeeper
 616109,670,Olutayo,Subuloye,Subuloye,8,Defender
+666276,690,Reggie,Watson,Watson,8,Midfielder
 231065,91,Ethan,Pinnock,Pinnock,9,Defender
 428580,104,Frank,Onyeka,Onyeka,9,Midfielder
 472739,110,Carl,Rushworth,Rushworth,9,Goalkeeper
@@ -738,8 +739,8 @@ player_code,player_id,first_name,second_name,web_name,team_code,position
 515621,206,Chadi,Riad Dnanou,Chadi Riad,31,Defender
 242313,207,Oscar,Mingueza,Mingueza,31,Defender
 232185,208,Ismaïla,Sarr,Sarr,31,Midfielder
-496221,210,Adam,Wharton,Wharton,31,Midfielder
 629397,192,Kai,Andrews,Andrews,9,Midfielder
+496221,210,Adam,Wharton,Wharton,31,Midfielder
 488024,211,Yéremy,Pino Santos,Yeremy,31,Midfielder
 108413,212,Will,Hughes,Hughes,31,Midfielder
 152551,213,Jefferson,Lerma Solís,Lerma,31,Midfielder
@@ -765,6 +766,7 @@ player_code,player_id,first_name,second_name,web_name,team_code,position
 450063,644,Quinten,Timber,Timber,31,Midfielder
 533646,647,Darío,Osorio,Osorio,31,Midfielder
 697694,686,Lucca,Benetton,Benetton,31,Goalkeeper
+643426,691,Dean,Benamar,Benamar,31,Defender
 128295,21,Christian,Nørgaard,Nørgaard,11,Midfielder
 242898,209,Brennan,Johnson,Johnson,11,Midfielder
 111234,226,Jordan,Pickford,Pickford,11,Goalkeeper
@@ -843,12 +845,12 @@ player_code,player_id,first_name,second_name,web_name,team_code,position
 208481,292,Abdülkadir,Ömür,Ömür,88,Midfielder
 490161,293,Abu,Kamara,Kamara,88,Midfielder
 553783,294,Óscar,Zambrano,Zambrano,88,Midfielder
-169432,295,Oli,McBurnie,McBurnie,88,Forward
-213292,296,David,Akintola,Akintola,88,Midfielder
 449428,283,Matty,Jacob,Jacob,88,Defender
 661800,284,Cathal,McCarthy,McCarthy,88,Defender
 160817,285,Paddy,McNair,McNair,88,Defender
 540324,286,Mohamed,Belloumi,Belloumi,88,Midfielder
+169432,295,Oli,McBurnie,McBurnie,88,Forward
+213292,296,David,Akintola,Akintola,88,Midfielder
 470294,297,Darko,Gyabi,Gyabi,88,Midfielder
 500957,298,Enis,Destan,Destan,88,Forward
 534392,299,Mason,Burstow,Burstow,88,Forward
@@ -987,8 +989,10 @@ player_code,player_id,first_name,second_name,web_name,team_code,position
 223541,370,Federico,Chiesa,Chiesa,14,Midfielder
 441266,371,Ryan,Gravenberch,Gravenberch,14,Midfielder
 243016,372,Alexis,Mac Allister,Mac Allister,14,Midfielder
+158983,374,Endo,Wataru,Endo,14,Midfielder
 591386,375,Trey,Nyoni,Nyoni,14,Midfielder
 535928,376,Stefan,Bajčetić Maquieira,Bajcetic,14,Midfielder
+551499,377,Victor,Munoz,Munoz,14,Midfielder
 491501,378,James,McConnell,McConnell,14,Midfielder
 510663,380,Hugo,Ekitiké,Ekitiké,14,Forward
 514514,381,Lewis,Koumas,Koumas,14,Midfielder
@@ -1188,7 +1192,6 @@ player_code,player_id,first_name,second_name,web_name,team_code,position
 204968,489,Ryan,Yates,Yates,17,Midfielder
 60689,490,Chris,Wood,Wood,17,Forward
 482973,491,Igor Jesus,Maciel da Cruz,Igor Jesus,17,Forward
-232571,530,Anthony,Patterson,Patterson,56,Goalkeeper
 465680,493,Arnaud,Kalimuendo,Kalimuendo,17,Forward
 204561,558,Xaver,Schlager,Schlager,17,Midfielder
 568420,581,Ousmane,Diomande,Diomande,17,Defender
@@ -1238,6 +1241,7 @@ player_code,player_id,first_name,second_name,web_name,team_code,position
 496177,689,Jacob,Knightbridge,Knightbridge,6,Goalkeeper
 135720,501,Kevin,Danso,Danso,56,Defender
 498016,529,Robin,Roefs,Roefs,56,Goalkeeper
+232571,530,Anthony,Patterson,Patterson,56,Goalkeeper
 515046,531,Melker,Ellborg,Ellborg,56,Goalkeeper
 223827,532,Daniel,Ballard,Ballard,56,Defender
 200834,533,Nordi,Mukiele,Mukiele,56,Defender
