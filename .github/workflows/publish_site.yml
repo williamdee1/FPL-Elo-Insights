@@ -52,7 +52,7 @@ jobs:
             conda run -n fpl python scripts/build_app_release.py --season "$SEASON" --source "data/$SEASON" \
               --output site --source-revision "$(git rev-parse HEAD)"
           fi
-          # --evaluate reruns the rolling-origin backtest (~2 min) and writes modelCard.json
+          # --evaluate reruns the rolling-origin backtest (~3 min) and writes modelCard.json
           cd scripts && conda run -n fpl python -m fplmodel run --out ../site/predictions --evaluate
           cd .. && touch site/.nojekyll && ls -R site | head -40
       - uses: actions/upload-pages-artifact@v3

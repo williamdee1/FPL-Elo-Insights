@@ -24,13 +24,14 @@ def evaluate() -> dict:
     import polars as pl
     from . import backtest as bt, player_model as pm
     players, fixtures = data.load_all()
-    season = max(players["season"].unique().to_list())
+    players = data.drop_unplayed(players, fixtures)
+    season = players["season"].max()
     last = int(players.filter(pl.col("season") == season)["gw"].max())
+    if fixtures.filter((pl.col("season") == season) & (pl.col("gw") == last) & ~pl.col("finished")).height:
+        last -= 1  # score whole gameweeks only
     prev = sorted(s for s in players["season"].unique().to_list() if s < season)[-1]
     targets = [(prev, g) for g in range(2, 39)] + [(season, g) for g in range(2, last + 1)]
-    oof = pm.backtest(players, infer._match_oof(fixtures), targets)
-    stack = pm.fit_stack(oof)
-    oof = oof.with_columns(pm.apply_stack(oof, stack), pl.col("fpl_ep").fill_null(0))
+    oof = pm.backtest(players, fixtures, infer._match_oof(fixtures), targets).with_columns(pl.col("fpl_ep").fill_null(0))
     rows = []
     for (s, g), d in oof.group_by(["season", "gw"]):
         actual = d.select("code", "points", "minutes", "pos")
@@ -39,10 +40,9 @@ def evaluate() -> dict:
     summary = pl.DataFrame(rows).group_by("season", "model").agg(
         pl.len().alias("gws"), *[pl.col(c).mean().round(4) for c in
                                  ("mae", "spearman", "top20_precision", "captain_pts", "top11_pts")])
-    return {"modelVersion": infer.MODEL_VERSION, "stack": stack,
-            "note": ("Horizon-1 rolling-origin backtest: every prediction uses only data available before its "
-                     "deadline. Stack weights are refitted on these same rows, so xp is slightly optimistic; "
-                     "fpl_ep is FPL's own pre-deadline expected points."),
+    return {"modelVersion": infer.MODEL_VERSION,
+            "note": ("Next-gameweek backtest: every prediction uses only data available before its deadline, "
+                     "from a model trained on earlier gameweeks. fpl_ep is FPL's own pre-deadline expected points."),
             "backtest": summary.sort("season", "model").to_dicts()}
 
 

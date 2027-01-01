@@ -21,7 +21,7 @@ from . import data
 OUTCOME_COLS = ["points", "minutes", "starts", "goals", "assists", "cs", "gc", "saves", "bonus",
                 "bps", "yellow", "red", "own_goals", "pen_missed", "pen_saved", "xg", "xa", "xgc", "dc"]
 SNAP_COLS = ["snap_status", "snap_chance_next", "snap_ep_next", "snap_price", "snap_selected",
-             "snap_transfers_in", "snap_transfers_out"]
+             "snap_transfers_in", "snap_transfers_out", "snap_news"]
 
 
 @dataclass(frozen=True)

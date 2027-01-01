@@ -11,22 +11,18 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-import numpy as np
 import polars as pl
 import requests
 
 from . import data, match_model as mm
 from .backtest import _mask_results
-from .features import fixture_features, player_features
-from .player_model import PlayerModel
+from .features import fixture_features, player_features, with_availability
+from .player_model import PlayerModel, for_gameweek
 
 FPL_API = "https://fantasy.premierleague.com/api"
 HORIZON = 6
 SCHEMA_VERSION = 1
-# Per-position (component, direct) weights from the 28 Oct 2026 rolling-origin
-# backtest over 2025-26 GW2-38 and 2026-27 GW2-8 (refit with `--evaluate`).
-PRODUCTION_STACK = {"GK": (0.96, 0.0), "DEF": (0.845, 0.09), "MID": (0.756, 0.244), "FWD": (0.563, 0.415)}
-MODEL_VERSION = "xp-component-direct-v1+" + mm.MODEL_VERSION
+MODEL_VERSION = "xp-components-v2+" + mm.MODEL_VERSION
 APP_POS = {1: "GKP", 2: "DEF", 3: "MID", 4: "FWD"}
 ENGINE_POS = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
 
@@ -85,21 +81,6 @@ def _match_oof(fixtures: pl.DataFrame) -> pl.DataFrame:
     return pl.concat(out)
 
 
-def _availability(status: str | None, chance: float | None, h: int) -> tuple[str | None, float | None]:
-    """Status/chance assumed for a gameweek h weeks after the next deadline (h=1 is next).
-
-    FPL only publishes availability for the next round. Heuristic: doubts clear
-    after one week; injuries/suspensions persist for two weeks, then become
-    unknown (the model falls back on recent minutes); 'u' (left) and 'n'
-    (ineligible) persist.
-    """
-    if h == 1 or status in (None, "a", "u", "n"):
-        return status, chance
-    if status == "d":
-        return "a", None
-    return (status, chance) if h <= 2 else (None, None)
-
-
 def predict(players: pl.DataFrame, fixtures: pl.DataFrame, boot: dict, api_fixtures: list[dict],
             now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
@@ -107,6 +88,7 @@ def predict(players: pl.DataFrame, fixtures: pl.DataFrame, boot: dict, api_fixtu
     next_gw = upcoming_gw(boot, now)
     if next_gw is None:
         raise RuntimeError("No upcoming gameweek: season finished.")
+    players = data.drop_unplayed(players, fixtures)
     cutoff = int(players.filter(pl.col("season") == season)["gw"].max() or 0)
     if cutoff >= next_gw:
         raise RuntimeError(f"Data through GW{cutoff} but next deadline is GW{next_gw}.")
@@ -114,51 +96,32 @@ def predict(players: pl.DataFrame, fixtures: pl.DataFrame, boot: dict, api_fixtu
 
     fx = live_fixtures(boot, api_fixtures, season, fixtures)
     oof = _match_oof(fx)
-    history_fx = fixture_features(oof)
+    history_fx = fixture_features(oof, fx)
     forecast = mm.forecast(fx, season, gws)
     # future fixture features: team reference lambdas roll on from the history
-    future_fx = fixture_features(pl.concat([oof, forecast.select(oof.columns)]))
+    future_fx = fixture_features(pl.concat([oof, forecast.select(oof.columns)]), fx)
     history = player_features(players, history_fx)
-    model = PlayerModel().fit(history)
+    model = PlayerModel().fit(history, tuple(range(1, len(gws) + 1)))
 
     code_of_team = {t["id"]: t["code"] for t in boot["teams"]}
     short_of_team = {t["id"]: t["short_name"] for t in boot["teams"]}
     live = pl.DataFrame([{
         "season": season, "gw": next_gw, "element": e["id"], "code": e["code"], "name": e["web_name"],
         "pos": ENGINE_POS[e["element_type"]], "team": code_of_team[e["team"]], "price": e["now_cost"] / 10,
-        "_status": e["status"], "_chance": e["chance_of_playing_next_round"],
-        "_selected": float(e["selected_by_percent"]), "_tin": float(e["transfers_in_event"]),
-        "_tout": float(e["transfers_out_event"]), "_app_pos": APP_POS[e["element_type"]],
-        "_short": short_of_team[e["team"]], "_news": e.get("news") or "",
-    } for e in boot["elements"]])
+        "pre_status": e["status"], "pre_chance": None if (c := e["chance_of_playing_next_round"]) is None else float(c),
+        "pre_selected": float(e["selected_by_percent"]), "pre_tin": float(e["transfers_in_event"]),
+        "pre_tout": float(e["transfers_out_event"]), "pre_news": e.get("news") or "",
+        "_app_pos": APP_POS[e["element_type"]], "_short": short_of_team[e["team"]],
+    } for e in boot["elements"]], infer_schema_length=None, schema_overrides={"pre_chance": pl.Float64})
     frame = pl.concat([players.filter(pl.col("code").is_in(live["code"])),
                        live.select([c for c in players.columns if c in live.columns])], how="diagonal_relaxed")
     feats = player_features(frame, future_fx).filter((pl.col("season") == season) & (pl.col("gw") == next_gw))
-    base = feats.drop("pre_status", "chance", "status_code", "pre_tin", "pre_tout", "pre_selected", "price") \
-                .join(live.select("code", "price", "_status", "_chance", "_selected", "_tin", "_tout"), on="code")
+    # the snapshot before this deadline is the live one
+    snapshot = ["pre_status", "pre_chance", "pre_selected", "pre_tin", "pre_tout", "pre_news"]
+    base = with_availability(feats.drop(snapshot).join(live.select("code", *snapshot), on="code"))
 
-    preds = []
-    for h, gw in enumerate(gws, start=1):
-        rows = base.drop([c for c in base.columns if c.startswith(("fx_", "ref_")) or c == "n_fix"]).with_columns(
-            pl.lit(gw).alias("gw"))
-        rows = rows.join(future_fx.filter((pl.col("season") == season) & (pl.col("gw") == gw)).drop("season", "gw"),
-                         on="team", how="left").with_columns(pl.col("n_fix").fill_null(0))
-        avail = [_availability(s, c, h) for s, c in zip(rows["_status"].to_list(), rows["_chance"].to_list())]
-        rows = rows.with_columns(
-            pl.Series("pre_status", [a[0] for a in avail], dtype=pl.Utf8),
-            pl.Series("pre_chance", [a[1] for a in avail], dtype=pl.Float64),
-            pl.col("_selected").alias("pre_selected"), pl.col("_tin").alias("pre_tin"), pl.col("_tout").alias("pre_tout"),
-        ).with_columns(
-            pl.col("pre_status").replace_strict({"a": 0, "d": 1, "i": 2, "s": 3, "u": 4, "n": 5}, default=None)
-              .cast(pl.Float64).alias("status_code"),
-            pl.when(pl.col("pre_chance").is_not_null()).then(pl.col("pre_chance"))
-              .when(pl.col("pre_status") == "a").then(100.0).otherwise(None).alias("chance"),
-        )
-        comp = model.components(rows)
-        wc = rows["pos"].replace_strict({p: w[0] for p, w in PRODUCTION_STACK.items()}, return_dtype=pl.Float64)
-        wd = rows["pos"].replace_strict({p: w[1] for p, w in PRODUCTION_STACK.items()}, return_dtype=pl.Float64)
-        preds.append(comp.with_columns(pl.lit(gw).alias("gw"),
-                                       (pl.col("xp_component") * wc + pl.col("xp_direct") * wd).alias("xp")))
+    preds = [model.components(for_gameweek(base, future_fx, season, gw), h).with_columns(pl.lit(gw).alias("gw"))
+             for h, gw in enumerate(gws, start=1)]
     allp = pl.concat(preds)
     return _export(live, allp, forecast, boot, season_short, cutoff, gws, now)
 
@@ -179,7 +142,7 @@ def _export(live, allp, forecast, boot, season_short, cutoff, gws, now) -> dict:
             "p60": round(float(first["p60"]), 3),
             "gwPreds": gw_preds, "totalPred": total, "avgPred": round(total / len(gws), 2),
             "breakdown": {k[2:]: round(float(first[k]), 2) for k in first if k.startswith("c_")},
-            "status": r["_status"], "news": r["_news"],
+            "status": r["pre_status"], "news": r["pre_news"],
         })
     players_out.sort(key=lambda p: -p["totalPred"])
     fixtures_out = [{

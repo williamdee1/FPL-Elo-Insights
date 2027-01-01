@@ -46,6 +46,7 @@ PLAYER_GW_SCHEMA = {
     "snap_status": pl.Utf8, "snap_chance_next": pl.Float64, "snap_ep_next": pl.Float64,
     "snap_price": pl.Float64, "snap_selected": pl.Float64,
     "snap_transfers_in": pl.Float64, "snap_transfers_out": pl.Float64,
+    "snap_news": pl.Utf8,   # FPL's injury and suspension note, often with a return date
 }
 
 FIXTURE_STATS = {
@@ -88,7 +89,33 @@ def _conform(df: pl.DataFrame) -> pl.DataFrame:
     return df.select(exprs)
 
 
+def _defensive_contribution(tackles: pl.Expr, cbi: pl.Expr, recoveries: pl.Expr) -> pl.Expr:
+    """The count FPL's defensive-contribution rule uses: recoveries only count for midfielders and forwards.
+
+    Built from its parts because the feed's own total wrongly includes
+    recoveries for defenders in 2025-26 GW2-10. These parts reproduce FPL's
+    points for every single-match appearance in 2025-26 and 2026-27.
+    """
+    return pl.when(pl.col("pos").is_in(["DEF", "GK"])).then(tackles + cbi).otherwise(tackles + cbi + recoveries)
+
+
 # ── player_gw ────────────────────────────────────────────────────────────────
+
+def _legacy_defensive_counts(season: str) -> pl.DataFrame:
+    """(element, gw) -> tackles, cbi and recoveries in league matches, for the season before FPL published them."""
+    parts = ["tackles", "interceptions", "blocks", "clearances", "recoveries"]
+    files = sorted((DATA_DIR / season / "playermatchstats").glob("GW*/playermatchstats.csv"))
+    if not files:
+        return pl.DataFrame(schema={"element": pl.Int64, "gw": pl.Int64, "_tck": pl.Float64, "_cbi": pl.Float64, "_rec": pl.Float64})
+    league = pl.concat([_read(p).select("match_id") for p in sorted((DATA_DIR / season / "matches").glob("GW*/matches.csv"))])
+    rows = pl.concat([_read(p).select("player_id", "match_id", *[_num(c).fill_null(0) for c in parts])
+                      .with_columns(pl.lit(int(p.parent.name[2:])).cast(pl.Int64).alias("gw")) for p in files])
+    return (rows.unique(["player_id", "match_id"], keep="last").join(league.unique(), on="match_id", how="semi")
+                .group_by(pl.col("player_id").cast(pl.Float64).cast(pl.Int64).alias("element"), "gw")
+                .agg(pl.col("tackles").sum().alias("_tck"),
+                     (pl.col("interceptions") + pl.col("blocks") + pl.col("clearances")).sum().alias("_cbi"),
+                     pl.col("recoveries").sum().alias("_rec")))
+
 
 def _player_gw_legacy(season: str) -> pl.DataFrame:
     root = DATA_DIR / season
@@ -126,7 +153,18 @@ def _player_gw_legacy(season: str) -> pl.DataFrame:
     )
     out = (agg.join(teams, on="team_name", how="left")
               .join(players, on="element", how="left")
-              .with_columns(pl.lit(season).alias("season"), pl.col("price").alias("snap_price")))
+              .join(_legacy_defensive_counts(season), on=["element", "gw"], how="left")
+              .with_columns(pl.lit(season).alias("season"), pl.col("price").alias("snap_price"),
+                            _defensive_contribution(pl.col("_tck"), pl.col("_cbi"), pl.col("_rec")).alias("dc"),
+                            # managers owning the player -> percentage of squads (15 players each), as later seasons report it
+                            (pl.col("snap_selected") / pl.col("snap_selected").sum().over("gw") * 1500).alias("snap_selected"))
+              # This source records ownership at each gameweek's own deadline; the later files hold it
+              # from just before the next one. Move it back a row to match. Its transfer counts are
+              # final totals, which the later mid-week counts never are, so they are left out.
+              .sort("element", "gw").with_columns(
+                  pl.when(pl.col("gw").shift(-1).over("element") == pl.col("gw") + 1)
+                    .then(pl.col("snap_selected").shift(-1).over("element")).otherwise(None).alias("snap_selected"),
+                  pl.lit(None, pl.Float64).alias("snap_transfers_in"), pl.lit(None, pl.Float64).alias("snap_transfers_out")))
     return _conform(out)
 
 
@@ -156,15 +194,17 @@ def _player_gw_modern(season: str) -> pl.DataFrame:
             _num("penalties_saved").alias("pen_saved"),
             _num("expected_goals").alias("xg"), _num("expected_assists").alias("xa"),
             _num("expected_goals_conceded").alias("xgc"),
-            _num("defensive_contribution").alias("dc"),
-            pl.col("status").alias("snap_status"),
+            _num("tackles").alias("_tck"), _num("clearances_blocks_interceptions").alias("_cbi"),
+            _num("recoveries").alias("_rec"),
+            pl.col("status").alias("snap_status"), pl.col("news").alias("snap_news"),
             _num("chance_of_playing_next_round").alias("snap_chance_next"),
             _num("ep_next").alias("snap_ep_next"), _num("now_cost").alias("snap_price"),
             _num("selected_by_percent").alias("snap_selected"),
             _num("transfers_in_event").alias("snap_transfers_in"),
             _num("transfers_out_event").alias("snap_transfers_out"),
         ).join(ply, on="element", how="left").with_columns(
-            pl.lit(season).alias("season"), pl.lit(gw).cast(pl.Int64).alias("gw"))
+            pl.lit(season).alias("season"), pl.lit(gw).cast(pl.Int64).alias("gw"),
+            _defensive_contribution(pl.col("_tck"), pl.col("_cbi"), pl.col("_rec")).alias("dc"))
         frames.append(frame)
     if not frames:
         return _conform(pl.DataFrame())
@@ -273,6 +313,20 @@ def team_fixture_counts(season: str) -> pl.DataFrame:
     long = pl.concat([fx.select("season", "gw", pl.col("home").alias("team")),
                       fx.select("season", "gw", pl.col("away").alias("team"))])
     return long.group_by("season", "gw", "team").agg(pl.len().cast(pl.Int64).alias("n_fixtures"))
+
+
+def drop_unplayed(players: pl.DataFrame, fixtures: pl.DataFrame) -> pl.DataFrame:
+    """Leave out the latest gameweek's rows for teams that still have a match to play in it.
+
+    Data arrives while a gameweek is under way. Until a team has played, its
+    players' rows read as zero minutes, which looks the same as being dropped.
+    """
+    season = players["season"].max()
+    gw = players.filter(pl.col("season") == season)["gw"].max()
+    now = (pl.col("season") == season) & (pl.col("gw") == gw)
+    to_play = fixtures.filter(now & ~pl.col("finished"))
+    waiting = list(set(to_play["home"].to_list()) | set(to_play["away"].to_list()))
+    return players.filter(~(now & pl.col("team").is_in(waiting)))
 
 
 def load_all(seasons: list[str] | None = None) -> tuple[pl.DataFrame, pl.DataFrame]:
